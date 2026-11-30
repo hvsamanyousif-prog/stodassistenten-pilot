@@ -41,7 +41,10 @@ STUB = """(() => {
     }
     if (!String(url).endsWith('/functions/v1/pilot-feedback')) return original(url, options);
     a.calls.push({method:options.method, payload:JSON.parse(options.body)});
-    if (a.mode === 'pending') return new Promise(resolve => a.pending.push(resolve));
+    if (a.mode === 'pending') return new Promise((resolve, reject) => {
+      a.pending.push(resolve);
+      options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {once:true});
+    });
     if (a.mode === 'reject') return Promise.reject(new Error('synthetic offline failure'));
     return Promise.resolve({ok:a.mode === 'ok', status:a.mode === 'ok' ? 200 : 503});
   };
@@ -153,6 +156,22 @@ def run_case(page, base, row, lang, case):
         mode('ok'); send.click()
         expect(status).to_have_text(sent)
         require(calls() == [expected(mixed), expected(mixed)], 'retry lost answers or duplicated POST')
+    elif case == 'timeout_retry':
+        answer(mixed); mode('pending')
+        # Control browser time only after the actual focused page and profile settle.
+        page.clock.install()
+        send.click(); one(mixed)
+        expect(send).to_be_disabled()
+        expect(status).not_to_have_text(sent)
+        page.clock.fast_forward(10001)
+        expect(status).to_have_text(error)
+        expect(send).to_be_enabled()
+        for key, value in zip(KEYS, mixed):
+            expect(page.locator(f'input[name="{key}"][value="{value}"]')).to_be_checked()
+        mode('ok'); send.click()
+        expect(status).to_have_text(sent)
+        require(calls() == [expected(mixed), expected(mixed)], 'timeout retry lost answers or duplicated POST')
+        expect(send).to_be_disabled()
     elif case == 'reset':
         answer(mixed); send.click(); one(mixed)
         expect(status).to_have_text(sent)
@@ -178,7 +197,7 @@ def run_case(page, base, row, lang, case):
     else:
         raise AssertionError('unknown scenario')
 
-CASES = ('empty', 'partial', 'all_false', 'pending', 'terminal', 'http_error_retry', 'rejection_retry', 'reset')
+CASES = ('empty', 'partial', 'all_false', 'pending', 'terminal', 'http_error_retry', 'rejection_retry', 'timeout_retry', 'reset')
 server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **kw: Quiet(*a, directory=str(SITE), **kw))
 threading.Thread(target=server.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{server.server_port}'
