@@ -227,14 +227,18 @@
         const answers = main.querySelectorAll('input[name="learned_new"], input[name="useful"], input[name="next_step_clear"]');
         send.disabled = true;
         answers.forEach(input => { input.disabled = true; });
+        const controller = new win.AbortController();
+        const timeout = win.setTimeout(() => controller.abort(), 10000);
         try {
-          const res = await win.fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const res = await win.fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal });
           if (!res.ok) throw new Error('feedback');
           status.textContent = c.sent;
         } catch (_) {
           status.textContent = c.error;
           send.disabled = false;
           answers.forEach(input => { input.disabled = false; });
+        } finally {
+          win.clearTimeout(timeout);
         }
       });
     }
