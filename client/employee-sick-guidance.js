@@ -227,18 +227,31 @@
       });
       const send = main.querySelector('[data-send-feedback]');
       if (send) send.addEventListener('click', async function () {
+        if (send.disabled) return;
         const get = (name) => { const picked = main.querySelector(`input[name="${name}"]:checked`); return picked ? picked.value === 'yes' : null; };
         const payload = {
           app_version: 'v52', language: lang, flow: 'employee_sick',
           learned_new: get('learned_new'), useful: get('useful'), next_step_clear: get('next_step_clear'),
-          ratings: { route: nextStep(state), agreement_area: collectiveMode ? state.agreementArea || 'unknown' : 'not_asked' }
+          ratings: {}
         };
         const status = main.querySelector('[data-feedback-status]');
+        if (![payload.learned_new, payload.useful, payload.next_step_clear].every(value => typeof value === 'boolean')) { status.textContent = c.error; return; }
+        const answers = main.querySelectorAll('input[name="learned_new"], input[name="useful"], input[name="next_step_clear"]');
+        send.disabled = true;
+        answers.forEach(input => { input.disabled = true; });
+        const controller = new win.AbortController();
+        const timeout = win.setTimeout(() => controller.abort(), 10000);
         try {
-          const res = await win.fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+          const res = await win.fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: controller.signal });
           if (!res.ok) throw new Error('feedback');
           status.textContent = c.sent;
-        } catch (_) { status.textContent = c.error; }
+        } catch (_) {
+          status.textContent = c.error;
+          send.disabled = false;
+          answers.forEach(input => { input.disabled = false; });
+        } finally {
+          win.clearTimeout(timeout);
+        }
       });
     }
     render();
