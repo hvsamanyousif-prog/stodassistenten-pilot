@@ -77,9 +77,20 @@ def completed(page, language):
     expect(page.locator(SEND)).to_be_disabled()
 
 
+def click(page, selector, step, *, double=False):
+    locator = page.locator(selector)
+    try:
+        if double:
+            locator.dblclick()
+        else:
+            locator.click()
+    except Exception as exc:
+        raise AssertionError(f"Click step: {step}; selector: {selector}\n{exc}") from exc
+
+
 def answer(page, value="false"):
     for name in ("useful", "clear", "learned_new"):
-        page.locator(PANEL + f' [data-q="{name}"] [data-v="{value}"]').click()
+        click(page, PANEL + f' [data-q="{name}"] [data-v="{value}"]', f"answer-{name}-{value}")
 
 
 def payload_check(page, language, n=0):
@@ -99,11 +110,11 @@ def payload_check(page, language, n=0):
 
 
 def unanswered_then_false(page, language):
-    page.locator(SEND).click()
+    click(page, SEND, "unanswered_then_false-click-1")
     check(count(page) == 0, "unanswered questions sent")
     expect(page.locator(PANEL + ' [data-q="useful"] button').first).to_be_focused()
     answer(page)
-    page.locator(SEND).click()
+    click(page, SEND, "unanswered_then_false-click-2")
     expect(page.locator(STATUS)).to_have_text(MESSAGES[language]["sent"])
     check(count(page) == 1, "valid all-false feedback not sent once")
     payload_check(page, language)
@@ -112,7 +123,7 @@ def unanswered_then_false(page, language):
 def pending_double_click(page, language):
     answer(page)
     page.evaluate("audit.mode='deferred'")
-    page.locator(SEND).dblclick()
+    click(page, SEND, "pending_double_click-click-1", double=True)
     check(count(page) == 1, "double click started more than one POST")
     expect(page.locator(SEND)).to_be_disabled()
     expect(page.locator(PANEL)).to_have_attribute("aria-busy", "true")
@@ -126,7 +137,7 @@ def pending_double_click(page, language):
 
 def success_is_terminal(page, language):
     answer(page)
-    page.locator(SEND).click()
+    click(page, SEND, "success_is_terminal-click-1")
     expect(page.locator(STATUS)).to_have_text(MESSAGES[language]["sent"])
     # Native click() respects a disabled control, unlike synthetic dispatchEvent.
     page.locator(SEND).evaluate("(button) => button.click()")
@@ -141,13 +152,13 @@ def success_is_terminal(page, language):
 def error_can_retry(page, language):
     answer(page)
     page.evaluate("audit.mode='error'")
-    page.locator(SEND).click()
+    click(page, SEND, "error_can_retry-click-1")
     expect(page.locator(STATUS)).to_have_text(MESSAGES[language]["error"])
     expect(page.locator(SEND)).to_be_enabled()
     for name in ("useful", "clear", "learned_new"):
         expect(page.locator(PANEL + f' [data-q="{name}"] [data-v="false"]')).to_have_attribute("aria-pressed", "true")
     page.evaluate("audit.mode='ok'")
-    page.locator(SEND).click()
+    click(page, SEND, "error_can_retry-click-2")
     completed(page, language)
     check(count(page) == 2, "explicit retry did not send once")
     check(page.evaluate("JSON.stringify(audit.posts[0])===JSON.stringify(audit.posts[1])"),
@@ -158,12 +169,12 @@ def error_can_retry(page, language):
 def timeout_can_retry(page, language):
     answer(page)
     page.evaluate("audit.mode='deferred'")
-    page.locator(SEND).click()
+    click(page, SEND, "timeout_can_retry-click-1")
     page.clock.fast_forward(10001)
     expect(page.locator(STATUS)).to_have_text(MESSAGES[language]["error"])
     expect(page.locator(SEND)).to_be_enabled()
     page.evaluate("audit.mode='ok'")
-    page.locator(SEND).click()
+    click(page, SEND, "timeout_can_retry-click-2")
     completed(page, language)
     check(count(page) == 2, "timeout retry did not send once")
     payload_check(page, language, 1)
@@ -172,15 +183,15 @@ def timeout_can_retry(page, language):
 def stale_response_after_reset(page, language):
     answer(page)
     page.evaluate("audit.mode='deferred'")
-    page.locator(SEND).click()
-    page.locator("#showResults").click()
+    click(page, SEND, "stale_response_after_reset-click-1")
+    click(page, "#showResults", "stale_response_after_reset-click-2")
     expect(page.locator(PANEL)).to_be_visible()
     answer(page)
     page.evaluate("audit.pending[0]({ok:true,status:200})")
     expect(page.locator(STATUS)).to_be_empty()
     expect(page.locator(SEND)).to_be_enabled()
     page.evaluate("audit.mode='ok'")
-    page.locator(SEND).click()
+    click(page, SEND, "stale_response_after_reset-click-3")
     completed(page, language)
     check(count(page) == 2, "new panel cannot submit independently")
     payload_check(page, language, 1)
@@ -188,16 +199,16 @@ def stale_response_after_reset(page, language):
 
 def reset_clears_success(page, language):
     answer(page)
-    page.locator(SEND).click()
+    click(page, SEND, "reset_clears_success-click-1")
     expect(page.locator(STATUS)).to_have_text(MESSAGES[language]["sent"])
-    page.locator("#showResults").click()
+    click(page, "#showResults", "reset_clears_success-click-2")
     expect(page.locator(PANEL)).to_be_visible()
     expect(page.locator(STATUS)).to_be_empty()
     expect(page.locator(SEND)).to_be_enabled()
-    page.locator(SEND).click()
+    click(page, SEND, "reset_clears_success-click-3")
     check(count(page) == 1, "new panel inherited old answers")
     answer(page)
-    page.locator(SEND).click()
+    click(page, SEND, "reset_clears_success-click-4")
     completed(page, language)
     check(count(page) == 2, "new case cannot send once")
     payload_check(page, language, 1)
@@ -234,7 +245,7 @@ with sync_playwright() as p:
                     page.evaluate("(language) => {document.documentElement.lang=language;document.documentElement.dir=language==='sv'?'ltr':'rtl'}", language)
                     page.evaluate(MOCK)
                     page.add_script_tag(content=SOURCE)
-                    page.locator("#showResults").click()
+                    click(page, "#showResults", "setup-click-1")
                     expect(page.locator(PANEL)).to_be_visible()
                     fn(page, language)
                     check(not errors, "JavaScript error: " + str(errors))
@@ -242,7 +253,8 @@ with sync_playwright() as p:
                     results.append({"case": name, "language": language, "width": width, "status": "PASS"})
                 except Exception as exc:
                     results.append({"case": name, "language": language, "width": width,
-                                    "status": "FAIL", "error": str(exc).split("\n")[0]})
+                                    "status": "FAIL", "error": str(exc).split("\n")[0],
+                                    "error_context": str(exc)})
                 finally:
                     context.close()
     browser.close()
