@@ -197,6 +197,138 @@ def run_case(page, base, row, lang, case):
     else:
         raise AssertionError('unknown scenario')
 
+
+PENSION_ROW = ('pension_housing', 'pension_housing', None, '0.5.0', 'pension-housing.js', False)
+PENSION_CASES = ('late_profile', 'empty', 'partial', 'all_false', 'pending', 'terminal',
+                 'http_error_retry', 'rejection_retry', 'timeout_retry', 'reset')
+PENSION_MESSAGES = {
+    'sv': ('Feedbacken kunde inte skickas just nu.', 'Tack! Endast strukturerad produktfeedback skickades.'),
+    'ar': ('تعذر إرسال الملاحظات الآن.', 'شكراً! أُرسلت ملاحظات منتج منظمة فقط.'),
+    'fa': ('فعلاً ارسال بازخورد ممکن نیست.', 'ممنون! فقط بازخورد ساختاری محصول ارسال شد.'),
+}
+
+def run_pension_case(page, base, lang, case):
+    send = page.locator('#pensionFbSend')
+    status = page.locator('#pensionFbStatus')
+    choices = page.locator('#main [data-fb]')
+    error, sent = PENSION_MESSAGES[lang]
+    mixed = ('no', 'yes', 'no')
+
+    def start(direct=False):
+        url = f'{base}/person-pilot.html?actor_type=private_person&lang={lang}'
+        if direct:
+            url += '&focus=pension_housing'
+        entry = page.locator('[data-answer="age:yes"]') if direct else page.locator('button.demo[onclick*="pension"]')
+        try:
+            page.goto(url, wait_until='load')
+            expect(entry).to_be_visible()
+            gate = page.evaluate("""async () => {
+                const a = window.feedbackAudit, w = window.StodPublicPilotWiringState;
+                if (typeof a.releaseProfile !== 'function' || !w?.wired || !w.started) {
+                    throw new Error('real local capability load was not captured');
+                }
+                a.releaseProfile();
+                return await Promise.race([w.started, new Promise((_, reject) =>
+                    setTimeout(() => reject(new Error('capability load timed out')), 4000))]);
+            }""")
+            require(gate.get('ready') and gate.get('valid'), 'real local capability profile not ready/valid')
+        except Exception as exc:
+            raise SetupError(str(exc)) from exc
+        # The real focused entry was visible before the delayed profile settled.
+        require(entry.count() == 1 and entry.is_visible(), 'pension entry erased by late capability load')
+        if not direct:
+            entry.click()
+            page.locator('#pensionHousingChoice').click()
+        # Exercise the alternate verification result as well as calculator result.
+        if case == 'all_false':
+            page.locator('[data-answer="age:no"]').click()
+        else:
+            for key in ('age', 'fullPension', 'residence'):
+                page.locator(f'[data-answer="{key}:yes"]').click()
+        expect(send).to_be_visible()
+        require(page.locator('html').get_attribute('lang') == lang, 'language not selected')
+        require(page.locator('html').get_attribute('dir') == ('ltr' if lang == 'sv' else 'rtl'), 'direction not selected')
+
+    def answer(values):
+        for key, value in zip(KEYS, values):
+            page.locator(f'[data-fb="{key}:{value}"]').click()
+
+    def calls():
+        return page.evaluate('feedbackAudit.calls')
+
+    def mode(value):
+        page.evaluate('(v) => {feedbackAudit.mode=v}', value)
+
+    def expected(values):
+        return {'method':'POST', 'payload':{'app_version':'0.5.0', 'language':lang,
+                'flow':'private_person_pension_housing',
+                **dict(zip(KEYS, [v == 'yes' for v in values])), 'ratings':{}}}
+
+    def one(values):
+        require(calls() == [expected(values)], 'not exactly one minimal explicit-boolean pension payload')
+
+    def retained(values):
+        for key, value in zip(KEYS, values):
+            expect(page.locator(f'[data-fb="{key}:{value}"]')).to_have_class('fb selected')
+
+    start(direct=case == 'late_profile')
+    if case == 'late_profile':
+        require(calls() == [], 'unsolicited POST after direct focused entry')
+    elif case == 'empty':
+        send.click()
+        require(calls() == [], 'empty POST')
+    elif case == 'partial':
+        answer(('no',)); send.click()
+        require(calls() == [], 'partial POST')
+    elif case == 'all_false':
+        values = ('no', 'no', 'no')
+        answer(values); send.click(); one(values)
+        expect(status).to_have_text(sent)
+    elif case == 'pending':
+        answer(mixed); mode('pending')
+        send.evaluate('(b) => {b.click(); b.click()}')
+        one(mixed)
+        expect(send).to_be_disabled()
+        for button in choices.all():
+            expect(button).to_be_disabled()
+        expect(status).not_to_have_text(sent)
+        page.evaluate('feedbackAudit.pending[0]({ok:true,status:200})')
+        expect(status).to_have_text(sent)
+        expect(send).to_be_disabled()
+    elif case == 'terminal':
+        answer(mixed); send.click(); one(mixed)
+        expect(status).to_have_text(sent)
+        send.evaluate('(b) => b.click()'); one(mixed)
+        expect(send).to_be_disabled()
+    elif case in ('http_error_retry', 'rejection_retry', 'timeout_retry'):
+        answer(mixed)
+        mode({'http_error_retry':'error', 'rejection_retry':'reject', 'timeout_retry':'pending'}[case])
+        if case == 'timeout_retry':
+            page.clock.install()
+        send.click(); one(mixed)
+        if case == 'timeout_retry':
+            expect(status).not_to_have_text(sent)
+            page.clock.fast_forward(10001)
+        expect(status).to_have_text(error)
+        expect(send).to_be_enabled()
+        retained(mixed)
+        for button in choices.all():
+            expect(button).to_be_enabled()
+        mode('ok'); send.click()
+        expect(status).to_have_text(sent)
+        require(calls() == [expected(mixed), expected(mixed)], 'retry lost answers or duplicated POST')
+        expect(send).to_be_disabled()
+    elif case == 'reset':
+        answer(mixed); send.click(); one(mixed)
+        expect(status).to_have_text(sent)
+        start()
+        expect(status).to_be_empty(); expect(send).to_be_enabled()
+        require(page.locator('#main [data-fb].selected').count() == 0, 'reset retained answer')
+        send.click(); require(calls() == [], 'reset sent unanswered POST')
+    else:
+        raise AssertionError('unknown pension scenario')
+
+
 CASES = ('empty', 'partial', 'all_false', 'pending', 'terminal', 'http_error_retry', 'rejection_retry', 'timeout_retry', 'reset')
 server = ThreadingHTTPServer(('127.0.0.1', 0), lambda *a, **kw: Quiet(*a, directory=str(SITE), **kw))
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -206,9 +338,9 @@ try:
     with sync_playwright() as p:
         browser = getattr(p, ENGINE).launch(headless=True)
         browser_version = browser.version
-        for row in FLOWS:
+        for row in FLOWS + (PENSION_ROW,):
             for lang in ('sv', 'ar', 'fa'):
-                for case in CASES + (('stale_panel',) if row[0] == 'unemployed_sick' else ()):
+                for case in (PENSION_CASES if row == PENSION_ROW else CASES + (('stale_panel',) if row[0] == 'unemployed_sick' else ())):
                     ctx = browser.new_context(viewport={'width':390,'height':900}, service_workers='block')
                     ctx.add_init_script(STUB)
                     ctx.route('**/*', lambda route: route.continue_() if urlsplit(route.request.url).netloc == urlsplit(base).netloc else route.abort())
@@ -217,7 +349,10 @@ try:
                     page.on('pageerror', lambda exc: errors.append(str(exc)))
                     result = {'flow':row[0], 'language':lang, 'case':case}
                     try:
-                        run_case(page, base, row, lang, case)
+                        if row == PENSION_ROW:
+                            run_pension_case(page, base, lang, case)
+                        else:
+                            run_case(page, base, row, lang, case)
                         require(not errors, 'uncaught JS error: ' + str(errors))
                         result['status'] = 'PASS'
                     except SetupError as exc:
@@ -248,8 +383,8 @@ report = {'scope':'built full page, real browser, controlled fetch; no real HTTP
           'head_sha':os.environ.get('PR_HEAD'), 'base_sha':os.environ.get('PR_BASE'),
           'tested_checkout_sha':subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip(),
           'engine':ENGINE, 'browser_version':browser_version,
-          'built_sha256':{row[4]:hashlib.sha256((SITE/'client'/row[4]).read_bytes()).hexdigest() for row in FLOWS},
-          'expected':len(FLOWS)*3*len(CASES)+3, 'executed':len(results),
+          'built_sha256':{row[4]:hashlib.sha256((SITE/'client'/row[4]).read_bytes()).hexdigest() for row in FLOWS + (PENSION_ROW,)},
+          'expected':len(FLOWS)*3*len(CASES)+3+3*len(PENSION_CASES), 'executed':len(results),
           'setup_errors':sum(r['status']=='SETUP_ERROR' for r in results),
           'passed':sum(r['status']=='PASS' for r in results), 'results':results}
 OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')

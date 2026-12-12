@@ -24,6 +24,7 @@ on:
       - 'client/employee-sick-guidance.js'
       - 'client/unemployed-sick-guidance.js'
       - 'client/employee-sick-work-context-extension.js'
+      - 'client/pension-housing.js'
       - 'scripts/test_assistance_focus_source_boundary_browser.py'
       - 'scripts/test_assistance_harm_support_denial_browser.py'
       - 'scripts/test_assistance_focus_unsure_source_boundary_browser.py'
@@ -52,6 +53,7 @@ on:
       - 'client/employee-sick-guidance.js'
       - 'client/unemployed-sick-guidance.js'
       - 'client/employee-sick-work-context-extension.js'
+      - 'client/pension-housing.js'
       - 'scripts/test_assistance_focus_source_boundary_browser.py'
       - 'scripts/test_assistance_harm_support_denial_browser.py'
       - 'scripts/test_assistance_focus_unsure_source_boundary_browser.py'
@@ -174,21 +176,21 @@ jobs:
             assistance-unsure-source-boundary-chromium.json
             assistance-unsure-source-boundary-webkit.json
           if-no-files-found: warn
-      - name: Sickness client feedback full-page — Chromium
+      - name: Sickness and pension client feedback full-page — Chromium
         if: always()
         env:
           BROWSER_ENGINE: chromium
           PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python scripts/test_sick_feedback_browser.py _site sick-feedback-chromium.json
-      - name: Sickness client feedback full-page — Playwright WebKit
+      - name: Sickness and pension client feedback full-page — Playwright WebKit
         if: always()
         env:
           BROWSER_ENGINE: webkit
           PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           PR_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python scripts/test_sick_feedback_browser.py _site sick-feedback-webkit.json
-      - name: Preserve sickness client feedback evidence
+      - name: Preserve sickness and pension client feedback evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
