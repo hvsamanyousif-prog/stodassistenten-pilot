@@ -203,18 +203,29 @@
       }));
     }
     function bindFeedback() {
-      main.querySelectorAll('[data-fb]').forEach((button) => button.addEventListener('click', () => {
+      const choices = main.querySelectorAll('[data-fb]');
+      choices.forEach((button) => button.addEventListener('click', () => {
+        if (button.disabled) return;
         const [key, value] = button.dataset.fb.split(':'); fb[key] = value === 'yes';
         main.querySelectorAll(`[data-fb^="${key}:"]`).forEach(b => b.classList.remove('selected')); button.classList.add('selected');
       }));
       const send = win.document.getElementById('pensionFbSend'); if (!send) return;
       send.addEventListener('click', async () => {
+        if (send.disabled) return;
         const status = win.document.getElementById('pensionFbStatus');
         if (!['learned_new','useful','next_step_clear'].every(k => typeof fb[k] === 'boolean')) { status.textContent = c().sendError; return; }
+        send.disabled = true;
+        choices.forEach(button => { button.disabled = true; });
+        const controller = new win.AbortController();
+        const timeout = win.setTimeout(() => controller.abort(), 10000);
         try {
-          const res = await win.fetch(FEEDBACK_URL, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ app_version:'0.5.0', language:lang, flow:'pension_housing', learned_new:fb.learned_new, useful:fb.useful, next_step_clear:fb.next_step_clear, ratings: {} }) });
+          const res = await win.fetch(FEEDBACK_URL, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({ app_version:'0.5.0', language:lang, flow:'pension_housing', learned_new:fb.learned_new, useful:fb.useful, next_step_clear:fb.next_step_clear, ratings: {} }), signal: controller.signal });
           if (!res.ok) throw new Error('feedback'); status.textContent = c().sent; status.className = 'status ok';
-        } catch (_) { status.textContent = c().sendError; status.className = 'status err'; }
+        } catch (_) {
+          status.textContent = c().sendError; status.className = 'status err';
+          send.disabled = false;
+          choices.forEach(button => { button.disabled = false; });
+        } finally { win.clearTimeout(timeout); }
       });
     }
     setDir();

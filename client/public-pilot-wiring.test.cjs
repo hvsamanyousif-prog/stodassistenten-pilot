@@ -118,6 +118,11 @@ async function testLateCapabilityLoadPreservesOnlyFocusedModules() {
     ["?actor_type=private_person&focus=unemployed_sick&lang=ar", true],
     ["?actor_type=private_person&focus=employee_sick&work_context=invoiced_worker&lang=fa", true],
     ["?focus=disability_home_support&support_need=personal_assistance", true],
+    ["?actor_type=private_person&focus=pension_housing&lang=sv", true],
+    ["?actor_type=private_person&focus=pension_housing&lang=ar", true],
+    ["?actor_type=private_person&focus=pension_housing&lang=fa", true],
+    ["?focus=pension_housing_typo", false],
+    ["?focus=PENSION_HOUSING", false],
     ["?focus=EMPLOYEE_SICK", false], ["?focus=assistance", false],
     ["?focus=unknown", false], ["", false],
   ];

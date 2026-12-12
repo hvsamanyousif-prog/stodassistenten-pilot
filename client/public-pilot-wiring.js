@@ -41,7 +41,7 @@
         ? rootObject.location.search
         : "";
       const focus = String(new URLSearchParams(search).get("focus") || "");
-      return focus.toLowerCase() === "disability_home_support" || focus === "employee_sick" || focus === "unemployed_sick";
+      return focus.toLowerCase() === "disability_home_support" || focus === "employee_sick" || focus === "unemployed_sick" || focus === "pension_housing";
     } catch (_error) {
       return false;
     }
