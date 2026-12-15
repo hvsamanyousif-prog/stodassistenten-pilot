@@ -121,6 +121,11 @@ async function testLateCapabilityLoadPreservesOnlyFocusedModules() {
     ["?actor_type=private_person&focus=pension_housing&lang=sv", true],
     ["?actor_type=private_person&focus=pension_housing&lang=ar", true],
     ["?actor_type=private_person&focus=pension_housing&lang=fa", true],
+    ["?actor_type=private_person&focus=adult_extra_costs&lang=sv", true],
+    ["?actor_type=private_person&focus=adult_extra_costs&lang=ar", true],
+    ["?actor_type=private_person&focus=adult_extra_costs&lang=fa", true],
+    ["?focus=ADULT_EXTRA_COSTS", true],
+    ["?focus=adult_extra_costs_typo", false],
     ["?focus=pension_housing_typo", false],
     ["?focus=PENSION_HOUSING", false],
     ["?focus=EMPLOYEE_SICK", false], ["?focus=assistance", false],
@@ -156,6 +161,6 @@ async function testLateCapabilityLoadPreservesOnlyFocusedModules() {
   }
 }
 testLateCapabilityLoadPreservesOnlyFocusedModules().then(
-  () => console.log("public-pilot-wiring tests: OK (16 late-load contrasts)"),
+  () => console.log("public-pilot-wiring tests: OK (late-load contrasts)"),
   error => { console.error(error); process.exitCode = 1; }
 );
