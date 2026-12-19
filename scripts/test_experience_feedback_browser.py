@@ -60,6 +60,7 @@ MESSAGES = {
     "fa": {"sent": "ممنون — بازخورد ذخیره شد.", "error": "فعلاً ارسال بازخورد ممکن نیست."},
 }
 results = []
+setup_diagnostics = []
 
 
 def check(ok, message):
@@ -86,6 +87,64 @@ def click(page, selector, step, *, double=False):
             locator.click()
     except Exception as exc:
         raise AssertionError(f"Click step: {step}; selector: {selector}\n{exc}") from exc
+
+
+def setup_page(page, language, *, clock_enabled=True):
+    if clock_enabled:
+        page.clock.install()
+    page.set_content(FIXTURE)
+    page.evaluate("(language) => {document.documentElement.lang=language;document.documentElement.dir=language==='sv'?'ltr':'rtl'}", language)
+    page.evaluate(MOCK)
+    page.add_script_tag(content=SOURCE)
+
+
+def setup_snapshot(page):
+    # Only the synthetic fixture, after a failed click: no new pre-click wait.
+    try:
+        return page.evaluate("""() => {
+          const b = document.getElementById('showResults');
+          const r = b && b.getBoundingClientRect();
+          const css = b && getComputedStyle(b);
+          const hit = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return {readyState:document.readyState, visibilityState:document.visibilityState,
+            viewport:[innerWidth,innerHeight], buttonPresent:!!b,
+            disabled:b ? b.disabled : null, rect:r ? [r.x,r.y,r.width,r.height] : null,
+            display:css ? css.display : null, visibility:css ? css.visibility : null,
+            hitId:hit ? hit.id : null, resultsHidden:document.getElementById('engineResults')?.hidden,
+            panelPresent:!!document.querySelector('[data-experience-feedback]')};
+        }""")
+    except Exception as exc:
+        return {"snapshot_error": str(exc)}
+
+
+def probe_setup(browser_type, launch, language, width, clock_enabled):
+    # Separate fresh browser, same fixture/source, same real click and timeout.
+    # This is diagnostic only: a passing probe never repairs the failed case.
+    probe = {"clock_enabled": clock_enabled, "language": language, "width": width}
+    browser = None
+    page = None
+    unexpected, errors = [], []
+    try:
+        browser = browser_type.launch(**launch)
+        context = browser.new_context(viewport={"width": width, "height": 900})
+        context.route("**/*", lambda route: (unexpected.append(route.request.url), route.abort()))
+        page = context.new_page()
+        page.set_default_timeout(1000)
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        setup_page(page, language, clock_enabled=clock_enabled)
+        click(page, "#showResults", "diagnostic-setup-click")
+        expect(page.locator(PANEL)).to_be_visible()
+        check(not errors, "JavaScript error: " + str(errors))
+        check(not unexpected, "external request attempted: " + str(unexpected))
+        probe["status"] = "PASS"
+    except Exception as exc:
+        probe.update(status="FAIL", error_context=str(exc))
+        if page is not None:
+            probe["snapshot_after_failure"] = setup_snapshot(page)
+    finally:
+        if browser is not None:
+            browser.close()
+    return probe
 
 
 def answer(page, value="false"):
@@ -240,11 +299,7 @@ with sync_playwright() as p:
                 page.set_default_timeout(1000)
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 try:
-                    page.clock.install()
-                    page.set_content(FIXTURE)
-                    page.evaluate("(language) => {document.documentElement.lang=language;document.documentElement.dir=language==='sv'?'ltr':'rtl'}", language)
-                    page.evaluate(MOCK)
-                    page.add_script_tag(content=SOURCE)
+                    setup_page(page, language)
                     click(page, "#showResults", "setup-click-1")
                     expect(page.locator(PANEL)).to_be_visible()
                     fn(page, language)
@@ -252,12 +307,22 @@ with sync_playwright() as p:
                     check(not unexpected, "external request attempted: " + str(unexpected))
                     results.append({"case": name, "language": language, "width": width, "status": "PASS"})
                 except Exception as exc:
-                    results.append({"case": name, "language": language, "width": width,
-                                    "status": "FAIL", "error": str(exc).split("\n")[0],
-                                    "error_context": str(exc)})
+                    failure = {"case": name, "language": language, "width": width,
+                               "status": "FAIL", "error": str(exc).split("\n")[0],
+                               "error_context": str(exc)}
+                    if "Click step: setup-click-1;" in str(exc):
+                        failure["snapshot_after_failure"] = setup_snapshot(page)
+                    results.append(failure)
                 finally:
                     context.close()
     browser.close()
+    # Reproduce only the first affected setup in fresh browsers, alternating
+    # fake/native clock order. Never reclassify the primary regression result.
+    setup_failure = next((x for x in results if "snapshot_after_failure" in x), None)
+    if setup_failure:
+        for clock_enabled in (True, False, False, True, True, False):
+            setup_diagnostics.append(probe_setup(getattr(p, ENGINE), launch,
+                setup_failure["language"], setup_failure["width"], clock_enabled))
 
 try:
     checkout = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
@@ -275,6 +340,7 @@ report = {
     "passed": sum(x["status"] == "PASS" for x in results),
     "failed": sum(x["status"] == "FAIL" for x in results),
     "results": results,
+    "setup_diagnostics": setup_diagnostics,
 }
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
