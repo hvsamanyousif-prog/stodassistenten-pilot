@@ -692,7 +692,7 @@ OLDER_HOME_CASES = ('late_profile', 'empty', 'partial', 'all_false', 'pending', 
                     'http_error_retry', 'rejection_retry', 'timeout_retry', 'reset')
 OLDER_HOME_MESSAGES = {
     'sv': ('Feedbacken kunde inte skickas just nu.', 'Tack! Endast strukturerad produktfeedback skickades.'),
-    'ar': ('تعذر إرسال الملاحظات الآن.', 'شكراً! أُرسلت فقط ملاحظات منظمة.'),
+    'ar': ('تعذر إرسال الملاحظات الآن.', 'شكراً! أُرسلت فقط ملاحظات منتج منظمة.'),
     'fa': ('ارسال بازخورد اکنون ممکن نیست.', 'سپاس! فقط بازخورد ساختاریافته محصول ارسال شد.'),
 }
 
